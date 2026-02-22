@@ -1,65 +1,124 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useState, useEffect } from "react";
+import { ItemCard } from "@/components/item-card";
+import { CategoryPills } from "@/components/category-pills";
+import { useGeolocation } from "@/lib/hooks/use-geolocation";
+import { getNearbyItems } from "@/lib/supabase/database";
+import { Category, Item } from "@/lib/types";
+import { MapPin, TrendingDown, Loader2 } from "lucide-react";
+
+export default function HomePage() {
+  const [selectedCategory, setSelectedCategory] = useState<Category | null>(null);
+  const [items, setItems] = useState<Item[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const { location } = useGeolocation();
+
+  useEffect(() => {
+    async function fetchItems() {
+      if (!hasLoaded) setLoading(true);
+      try {
+        const data = await getNearbyItems({
+          lat: location.lat,
+          lng: location.lng,
+          category: selectedCategory,
+        });
+
+        const mapped: Item[] = (data ?? []).map((row: Record<string, unknown>) => ({
+          id: row.id as string,
+          lenderId: row.lender_id as string,
+          lender: {
+            id: row.lender_id as string,
+            name: row.lender_name as string,
+            email: "",
+            avatarUrl: row.lender_avatar_url as string,
+            bio: "",
+            location: { lat: 0, lng: 0, city: "" },
+            renterScore: 0,
+            renterReviewCount: 0,
+            lenderScore: row.lender_score as number,
+            lenderReviewCount: row.lender_review_count as number,
+            leafPoints: row.lender_leaf_points as number,
+            createdAt: "",
+          },
+          title: row.title as string,
+          description: row.description as string,
+          category: row.category as Category,
+          condition: row.condition as Item["condition"],
+          images: row.images as string[],
+          pricePerDay: row.price_per_day as number,
+          depositAmount: row.deposit_amount as number,
+          location: { lat: 0, lng: 0, city: row.city as string },
+          isAvailable: row.is_available as boolean,
+          createdAt: row.created_at as string,
+          distance: row.distance_miles as number,
+        }));
+        setItems(mapped);
+      } catch (err) {
+        console.error("[Lendly] Home fetch error:", err);
+        setItems([]);
+      } finally {
+        setLoading(false);
+        setHasLoaded(true);
+      }
+    }
+
+    fetchItems();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.lat, location.lng, selectedCategory]);
+
+  const cityName = location?.city ?? "your area";
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="px-4 py-4">
+      {/* Hero section */}
+      <div className="mb-6">
+        <div className="flex items-center gap-1.5 text-sm text-neutral-dark/60 mb-2">
+          <MapPin size={14} />
+          <span>Items near {cityName}</span>
+        </div>
+        <h1 className="text-3xl font-bold text-primary-dark leading-tight">
+          Borrow better.<br />
+          <span className="text-primary-light">Waste less.</span>
+        </h1>
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-primary/5 px-3 py-2 text-sm text-primary">
+          <TrendingDown size={16} />
+          <span>
+            <strong>2,340 lbs</strong> of waste prevented by our community
+          </span>
+        </div>
+      </div>
+
+      {/* Category filter */}
+      <div className="mb-5">
+        <CategoryPills
+          selected={selectedCategory}
+          onSelect={setSelectedCategory}
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+      </div>
+
+      {/* Items grid */}
+      {loading || !hasLoaded ? (
+        <div className="flex items-center justify-center py-16">
+          <Loader2 size={24} className="animate-spin text-primary" />
+        </div>
+      ) : items.length > 0 ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {items.map((item) => (
+            <ItemCard key={item.id} item={item} />
+          ))}
+        </div>
+      ) : (
+        <div className="py-16 text-center">
+          <p className="text-lg text-neutral-dark/40">
+            No items available nearby yet.
+          </p>
+          <p className="mt-1 text-sm text-neutral-dark/30">
+            Be the first to list an item!
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+      )}
     </div>
   );
 }
