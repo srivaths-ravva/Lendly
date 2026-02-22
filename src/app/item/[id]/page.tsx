@@ -18,6 +18,9 @@ import {
   Leaf,
   MessageCircle,
   Loader2,
+  ChevronLeft,
+  ChevronRight,
+  Package,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -31,10 +34,11 @@ export default function ItemDetailPage({
 }) {
   const { id } = use(params);
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { location } = useGeolocation();
   const [showRentModal, setShowRentModal] = useState(false);
   const [rentDays, setRentDays] = useState(1);
+  const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [item, setItem] = useState<(Item & { distance?: number }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [renting, setRenting] = useState(false);
@@ -121,7 +125,12 @@ export default function ItemDetailPage({
   };
 
   const handleRent = async () => {
-    if (!user || !item.lender) return;
+    if (!user) {
+      setShowRentModal(false);
+      router.push("/login");
+      return;
+    }
+    if (!item.lender) return;
     setRenting(true);
     try {
       const startDate = new Date();
@@ -146,9 +155,11 @@ export default function ItemDetailPage({
 
       setShowRentModal(false);
       router.push(`/chat/${conv.id}`);
-    } catch {
+    } catch (err) {
       setShowRentModal(false);
-      alert("Rental request sent! (Demo mode)");
+      const message =
+        err instanceof Error ? err.message : "Something went wrong";
+      alert(`Failed to create rental: ${message}`);
     } finally {
       setRenting(false);
     }
@@ -176,7 +187,6 @@ export default function ItemDetailPage({
 
   return (
     <div className="pb-40">
-      {/* Back button */}
       <div className="px-4 py-3">
         <button
           onClick={() => router.back()}
@@ -187,21 +197,63 @@ export default function ItemDetailPage({
         </button>
       </div>
 
-      {/* Image */}
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-secondary/30">
-        <Image
-          src={item.images[0]}
-          alt={item.title}
-          fill
-          className="object-cover"
-          priority
-          sizes="100vw"
-        />
+      <div className="px-4">
+        <div className="relative mx-auto max-w-md aspect-[4/3] overflow-hidden rounded-2xl bg-secondary/30">
+          <Image
+            src={item.images[currentImageIndex]}
+            alt={`${item.title} — photo ${currentImageIndex + 1}`}
+            fill
+            className="object-cover"
+            priority
+            sizes="(max-width: 448px) 100vw, 448px"
+          />
+
+          {item.images.length > 1 && (
+            <>
+              <button
+                onClick={() =>
+                  setCurrentImageIndex((prev) =>
+                    prev === 0 ? item.images.length - 1 : prev - 1
+                  )
+                }
+                className="absolute left-2 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-black/60 transition-colors"
+                aria-label="Previous image"
+              >
+                <ChevronLeft size={18} />
+              </button>
+
+              <button
+                onClick={() =>
+                  setCurrentImageIndex((prev) =>
+                    prev === item.images.length - 1 ? 0 : prev + 1
+                  )
+                }
+                className="absolute right-2 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm hover:bg-black/60 transition-colors"
+                aria-label="Next image"
+              >
+                <ChevronRight size={18} />
+              </button>
+
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5">
+                {item.images.map((_, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => setCurrentImageIndex(idx)}
+                    className={`h-1.5 rounded-full transition-all ${
+                      idx === currentImageIndex
+                        ? "w-4 bg-white"
+                        : "w-1.5 bg-white/50 hover:bg-white/75"
+                    }`}
+                    aria-label={`Go to image ${idx + 1}`}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* Content */}
       <div className="px-4 pt-4">
-        {/* Title and price */}
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 mb-1">
@@ -224,7 +276,6 @@ export default function ItemDetailPage({
           </div>
         </div>
 
-        {/* Distance */}
         {item.distance !== undefined && (
           <div className="mt-2 flex items-center gap-1 text-sm text-neutral-dark/60">
             <MapPin size={14} />
@@ -232,7 +283,6 @@ export default function ItemDetailPage({
           </div>
         )}
 
-        {/* LeafPoints banner */}
         <div className="mt-4 flex items-center gap-2 rounded-xl bg-primary/5 px-4 py-3">
           <Leaf size={20} className="fill-primary-light text-primary" />
           <div>
@@ -245,7 +295,6 @@ export default function ItemDetailPage({
           </div>
         </div>
 
-        {/* Description */}
         <div className="mt-5">
           <h2 className="text-sm font-semibold text-neutral-dark mb-1">
             Description
@@ -255,7 +304,6 @@ export default function ItemDetailPage({
           </p>
         </div>
 
-        {/* Deposit info */}
         <div className="mt-4 flex items-center gap-2 rounded-xl border border-neutral-dark/10 px-4 py-3">
           <Shield size={18} className="text-primary shrink-0" />
           <div>
@@ -268,7 +316,6 @@ export default function ItemDetailPage({
           </div>
         </div>
 
-        {/* Lender section */}
         {item.lender && (
           <Link
             href={`/profile/${item.lender.id}`}
@@ -295,55 +342,59 @@ export default function ItemDetailPage({
         )}
       </div>
 
-      {/* Sticky bottom bar — sits above the bottom nav (h-20 = 80px) */}
-      <div className="fixed bottom-20 left-0 right-0 z-30 border-t border-neutral-dark/8 bg-white/95 backdrop-blur-md px-4 py-3">
-        <div className="mx-auto flex max-w-5xl items-center gap-3">
-          {/* Days selector */}
-          <div className="flex items-center gap-2 rounded-xl border border-neutral-dark/15 px-3 py-2">
-            <Calendar size={16} className="text-neutral-dark/50" />
-            <select
-              value={rentDays}
-              onChange={(e) => setRentDays(Number(e.target.value))}
-              className="bg-transparent text-sm font-medium text-neutral-dark focus:outline-none"
-            >
-              {[1, 2, 3, 5, 7, 14].map((d) => (
-                <option key={d} value={d}>
-                  {d} day{d > 1 ? "s" : ""}
-                </option>
-              ))}
-            </select>
+      {user?.id === item.lenderId ? (
+        <div className="fixed bottom-20 left-0 right-0 z-30 border-t border-neutral-dark/8 bg-white/95 backdrop-blur-md px-4 py-3">
+          <div className="mx-auto flex max-w-5xl items-center justify-center gap-2 text-sm text-neutral-dark/50">
+            <Package size={16} />
+            <span>This is your listing</span>
           </div>
-
-          {/* Total */}
-          <div className="flex-1 text-right">
-            <p className="text-xs text-neutral-dark/50">Total</p>
-            <p className="text-lg font-bold text-primary">
-              {formatPrice(totalPrice)}
-            </p>
-          </div>
-
-          {/* Chat button */}
-          <Button
-            variant="secondary"
-            size="md"
-            className="shrink-0"
-            onClick={handleChat}
-          >
-            <MessageCircle size={18} />
-          </Button>
-
-          {/* Rent button */}
-          <Button
-            variant="accent"
-            size="lg"
-            onClick={() => setShowRentModal(true)}
-          >
-            Rent Now
-          </Button>
         </div>
-      </div>
+      ) : (
+        <div className="fixed bottom-20 left-0 right-0 z-30 border-t border-neutral-dark/8 bg-white/95 backdrop-blur-md px-4 py-3">
+          <div className="mx-auto flex max-w-5xl items-center gap-3">
+            <div className="flex items-center gap-2 rounded-xl border border-neutral-dark/15 px-3 py-2">
+              <Calendar size={16} className="text-neutral-dark/50" />
+              <select
+                value={rentDays}
+                onChange={(e) => setRentDays(Number(e.target.value))}
+                className="bg-transparent text-sm font-medium text-neutral-dark focus:outline-none"
+              >
+                {[1, 2, 3, 5, 7, 14].map((d) => (
+                  <option key={d} value={d}>
+                    {d} day{d > 1 ? "s" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-      {/* Rent confirmation modal */}
+            <div className="flex-1 text-right">
+              <p className="text-xs text-neutral-dark/50">Total</p>
+              <p className="text-lg font-bold text-primary">
+                {formatPrice(totalPrice)}
+              </p>
+            </div>
+
+            <Button
+              variant="secondary"
+              size="md"
+              className="shrink-0"
+              onClick={handleChat}
+            >
+              <MessageCircle size={18} />
+            </Button>
+
+            <Button
+              variant="accent"
+              size="lg"
+              onClick={() => user ? setShowRentModal(true) : router.push("/login")}
+              disabled={authLoading}
+            >
+              {authLoading ? "Loading..." : user ? "Rent Now" : "Sign in to Rent"}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {showRentModal && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-6">

@@ -85,7 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     getSession();
 
-    // Listen for auth changes
+    // Listen for auth changes — GoTrue handles token refresh internally
+    // via its own 30-second auto-refresh ticker, so we just react to events.
     const {
       data: { subscription },
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -126,6 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       provider: "google",
       options: {
         redirectTo: `${window.location.origin}/auth/callback`,
+        queryParams: { prompt: "select_account" },
       },
     });
   };

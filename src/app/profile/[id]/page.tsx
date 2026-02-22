@@ -8,7 +8,7 @@ import { LeafPoints } from "@/components/ui/leaf-points";
 import { ItemCard } from "@/components/item-card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -25,29 +25,33 @@ export default function PublicProfilePage({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [userReviews, setUserReviews] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
+
+  const fetchData = async () => {
+    setLoading(true);
+    setFetchError(false);
+    try {
+      const [prof, items, revs] = await Promise.all([
+        getProfile(id),
+        getItemsByLender(id),
+        getReviewsForUser(id),
+      ]);
+      setProfileData(prof);
+      setUserListings(items ?? []);
+      setUserReviews(revs ?? []);
+    } catch {
+      setFetchError(true);
+      setProfileData(null);
+      setUserListings([]);
+      setUserReviews([]);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    async function fetchData() {
-      setLoading(true);
-      try {
-        const [prof, items, revs] = await Promise.all([
-          getProfile(id),
-          getItemsByLender(id),
-          getReviewsForUser(id),
-        ]);
-        setProfileData(prof);
-        setUserListings(items ?? []);
-        setUserReviews(revs ?? []);
-      } catch {
-        setProfileData(null);
-        setUserListings([]);
-        setUserReviews([]);
-      } finally {
-        setLoading(false);
-      }
-    }
-
     fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   if (loading) {
@@ -62,10 +66,22 @@ export default function PublicProfilePage({
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
-          <p className="text-lg text-neutral-dark/40">User not found.</p>
-          <Link href="/" className="mt-2 text-primary hover:underline text-sm">
-            Back to home
-          </Link>
+          <p className="text-lg text-neutral-dark/40">
+            {fetchError ? "Something went wrong loading this profile." : "User not found."}
+          </p>
+          {fetchError ? (
+            <button
+              onClick={fetchData}
+              className="mt-3 inline-flex items-center gap-2 rounded-xl bg-primary/10 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/20 transition-colors"
+            >
+              <RefreshCw size={16} />
+              Tap to retry
+            </button>
+          ) : (
+            <Link href="/" className="mt-2 inline-block text-primary hover:underline text-sm">
+              Back to home
+            </Link>
+          )}
         </div>
       </div>
     );
@@ -84,7 +100,6 @@ export default function PublicProfilePage({
 
   return (
     <div className="px-4 py-4">
-      {/* Back button */}
       <button
         onClick={() => router.back()}
         className="flex items-center gap-1 text-sm text-neutral-dark/60 hover:text-neutral-dark transition-colors mb-4"
@@ -93,7 +108,6 @@ export default function PublicProfilePage({
         Back
       </button>
 
-      {/* Profile header */}
       <div className="flex items-center gap-4 mb-6">
         <Avatar
           src={(dp.avatar_url as string) ?? "https://api.dicebear.com/9.x/avataaars/svg?seed=default"}
@@ -116,7 +130,6 @@ export default function PublicProfilePage({
         </div>
       </div>
 
-      {/* Scores */}
       <div className="grid grid-cols-2 gap-3 mb-6">
         <div className="rounded-xl border border-neutral-dark/10 bg-white p-4 text-center">
           <p className="text-xs text-neutral-dark/50 mb-1">Renter Score</p>
@@ -138,7 +151,6 @@ export default function PublicProfilePage({
         </div>
       </div>
 
-      {/* Listings */}
       <h2 className="text-lg font-bold text-neutral-dark font-heading mb-3">
         Listings
       </h2>

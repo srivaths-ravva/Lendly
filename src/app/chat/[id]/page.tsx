@@ -10,7 +10,7 @@ import {
 } from "@/lib/supabase/database";
 import { Avatar } from "@/components/ui/avatar";
 import { cn, formatPrice } from "@/lib/utils";
-import { ArrowLeft, Send, Loader2 } from "lucide-react";
+import { ArrowLeft, Send, Loader2, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -33,6 +33,7 @@ export default function ConversationPage({
   const [newMessage, setNewMessage] = useState("");
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
   const [otherUser, setOtherUser] = useState<{
     name: string;
     avatarUrl: string;
@@ -45,65 +46,65 @@ export default function ConversationPage({
   } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  const fetchData = async () => {
+    setLoading(true);
+    setFetchError(false);
+    try {
+      if (!user) {
+        setLoading(false);
+        return;
+      }
+
+      const convs = await getConversations(user.id);
+      const conv = convs?.find((c: Record<string, unknown>) => c.id === id);
+      if (!conv) throw new Error("Conversation not found");
+
+      const isP1 = (conv.participant_1 as string) === user.id;
+      const other = isP1
+        ? (conv.participant_2_profile as Record<string, unknown>)
+        : (conv.participant_1_profile as Record<string, unknown>);
+      const item = conv.item as Record<string, unknown>;
+
+      setOtherUser({
+        name: (other?.name as string) ?? "User",
+        avatarUrl:
+          (other?.avatar_url as string) ??
+          "https://api.dicebear.com/9.x/avataaars/svg?seed=default",
+      });
+
+      if (item) {
+        setItemInfo({
+          id: item.id as string,
+          title: item.title as string,
+          image: ((item.images as string[]) ?? [])[0] ?? "",
+          pricePerDay: item.price_per_day as number,
+        });
+      }
+
+      const msgs = await getMessages(id);
+      if (msgs) {
+        setMessages(
+          msgs.map((m: Record<string, unknown>) => ({
+            id: m.id as string,
+            senderId: m.sender_id as string,
+            text: m.text as string,
+            createdAt: m.created_at as string,
+          }))
+        );
+      }
+    } catch {
+      setFetchError(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (authLoading) return;
-
-    async function fetchData() {
-      setLoading(true);
-      try {
-        if (!user) {
-          setLoading(false);
-          return;
-        }
-
-        const convs = await getConversations(user.id);
-        const conv = convs?.find((c: Record<string, unknown>) => c.id === id);
-        if (!conv) throw new Error("Conversation not found");
-
-        const isP1 = (conv.participant_1 as string) === user.id;
-        const other = isP1
-          ? (conv.participant_2_profile as Record<string, unknown>)
-          : (conv.participant_1_profile as Record<string, unknown>);
-        const item = conv.item as Record<string, unknown>;
-
-        setOtherUser({
-          name: (other?.name as string) ?? "User",
-          avatarUrl:
-            (other?.avatar_url as string) ??
-            "https://api.dicebear.com/9.x/avataaars/svg?seed=default",
-        });
-
-        if (item) {
-          setItemInfo({
-            id: item.id as string,
-            title: item.title as string,
-            image: ((item.images as string[]) ?? [])[0] ?? "",
-            pricePerDay: item.price_per_day as number,
-          });
-        }
-
-        const msgs = await getMessages(id);
-        if (msgs) {
-          setMessages(
-            msgs.map((m: Record<string, unknown>) => ({
-              id: m.id as string,
-              senderId: m.sender_id as string,
-              text: m.text as string,
-              createdAt: m.created_at as string,
-            }))
-          );
-        }
-      } catch {
-        // No data — show empty / not found
-      } finally {
-        setLoading(false);
-      }
-    }
-
     fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, user, authLoading]);
 
-  // Subscribe to realtime messages
   useEffect(() => {
     if (!user) return;
 
@@ -132,7 +133,7 @@ export default function ConversationPage({
         }
       );
     } catch {
-      // DB not ready — no realtime
+      // DB not ready ,no realtime
     }
 
     return () => {
@@ -140,7 +141,6 @@ export default function ConversationPage({
     };
   }, [id, user]);
 
-  // Scroll to bottom on new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
@@ -166,7 +166,6 @@ export default function ConversationPage({
         text,
       });
     } catch {
-      // Message stays local — that's fine for demo
     }
   };
 
@@ -183,14 +182,24 @@ export default function ConversationPage({
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
           <p className="text-lg text-neutral-dark/40">
-            Conversation not found.
+            {fetchError ? "Something went wrong loading this conversation." : "Conversation not found."}
           </p>
-          <Link
-            href="/chat"
-            className="mt-2 text-primary hover:underline text-sm"
-          >
-            Back to messages
-          </Link>
+          {fetchError ? (
+            <button
+              onClick={fetchData}
+              className="mt-3 inline-flex items-center gap-2 rounded-xl bg-primary/10 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/20 transition-colors"
+            >
+              <RefreshCw size={16} />
+              Tap to retry
+            </button>
+          ) : (
+            <Link
+              href="/chat"
+              className="mt-2 inline-block text-primary hover:underline text-sm"
+            >
+              Back to messages
+            </Link>
+          )}
         </div>
       </div>
     );

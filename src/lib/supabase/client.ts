@@ -81,5 +81,19 @@ export function createClient() {
 
   // createBrowserClient from @supabase/ssr already handles its own
   // deduplication internally using cookies — no need for a manual singleton.
-  return createBrowserClient(url, key);
+  return createBrowserClient(url, key, {
+    global: {
+      fetch: (input, init) => {
+        // Attach an AbortController with a 15-second timeout to every request.
+        // This ensures hung connections are actually cancelled and freed,
+        // preventing browser connection-pool exhaustion (6 connections per host).
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15_000);
+        return fetch(input, {
+          ...init,
+          signal: controller.signal,
+        }).finally(() => clearTimeout(timeout));
+      },
+    },
+  });
 }

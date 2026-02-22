@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/supabase/auth-context";
 import { getConversations } from "@/lib/supabase/database";
 import { Avatar } from "@/components/ui/avatar";
-import { MessageCircle, Loader2 } from "lucide-react";
+import { MessageCircle, Loader2, RefreshCw } from "lucide-react";
 import Link from "next/link";
 
 interface ConversationDisplay {
@@ -19,48 +19,51 @@ export default function ChatListPage() {
   const { user, loading: authLoading } = useAuth();
   const [conversations, setConversations] = useState<ConversationDisplay[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
+
+  const fetchConversations = async () => {
+    setLoading(true);
+    setFetchError(false);
+    try {
+      if (!user) {
+        setConversations([]);
+        setLoading(false);
+        return;
+      }
+
+      const data = await getConversations(user.id);
+      const mapped: ConversationDisplay[] = (data ?? []).map(
+        (conv: Record<string, unknown>) => {
+          const isP1 = (conv.participant_1 as string) === user.id;
+          const otherProfile = isP1
+            ? (conv.participant_2_profile as Record<string, unknown>)
+            : (conv.participant_1_profile as Record<string, unknown>);
+          const item = conv.item as Record<string, unknown>;
+
+          return {
+            id: conv.id as string,
+            otherUserName: (otherProfile?.name as string) ?? "User",
+            otherUserAvatar:
+              (otherProfile?.avatar_url as string) ??
+              "https://api.dicebear.com/9.x/avataaars/svg?seed=default",
+            itemTitle: (item?.title as string) ?? "Item",
+            updatedAt: conv.updated_at as string,
+          };
+        }
+      );
+      setConversations(mapped);
+    } catch {
+      setFetchError(true);
+      setConversations([]);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (authLoading) return;
-
-    async function fetchConversations() {
-      setLoading(true);
-      try {
-        if (!user) {
-          setConversations([]);
-          setLoading(false);
-          return;
-        }
-
-        const data = await getConversations(user.id);
-        const mapped: ConversationDisplay[] = (data ?? []).map(
-          (conv: Record<string, unknown>) => {
-            const isP1 = (conv.participant_1 as string) === user.id;
-            const otherProfile = isP1
-              ? (conv.participant_2_profile as Record<string, unknown>)
-              : (conv.participant_1_profile as Record<string, unknown>);
-            const item = conv.item as Record<string, unknown>;
-
-            return {
-              id: conv.id as string,
-              otherUserName: (otherProfile?.name as string) ?? "User",
-              otherUserAvatar:
-                (otherProfile?.avatar_url as string) ??
-                "https://api.dicebear.com/9.x/avataaars/svg?seed=default",
-              itemTitle: (item?.title as string) ?? "Item",
-              updatedAt: conv.updated_at as string,
-            };
-          }
-        );
-        setConversations(mapped);
-      } catch {
-        setConversations([]);
-      } finally {
-        setLoading(false);
-      }
-    }
-
     fetchConversations();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, authLoading]);
 
   if (loading) {
@@ -110,6 +113,19 @@ export default function ChatListPage() {
               </div>
             </Link>
           ))}
+        </div>
+      ) : fetchError ? (
+        <div className="flex flex-col items-center justify-center py-16">
+          <p className="text-lg text-neutral-dark/40">
+            Something went wrong loading messages.
+          </p>
+          <button
+            onClick={fetchConversations}
+            className="mt-3 inline-flex items-center gap-2 rounded-xl bg-primary/10 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/20 transition-colors"
+          >
+            <RefreshCw size={16} />
+            Tap to retry
+          </button>
         </div>
       ) : (
         <div className="flex flex-col items-center justify-center py-16">

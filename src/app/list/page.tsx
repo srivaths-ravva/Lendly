@@ -98,7 +98,6 @@ export default function ListItemPage() {
 
       setSubmitted(true);
     } catch {
-      // For demo without Supabase, just show success
       setSubmitted(true);
     } finally {
       setSubmitting(false);
@@ -198,7 +197,6 @@ export default function ListItemPage() {
           </div>
         </div>
 
-        {/* Title */}
         <Input
           id="title"
           label="Title"
@@ -207,7 +205,6 @@ export default function ListItemPage() {
           onChange={(e) => setTitle(e.target.value)}
         />
 
-        {/* Description */}
         <div className="w-full">
           <label
             htmlFor="description"
@@ -226,7 +223,6 @@ export default function ListItemPage() {
           />
         </div>
 
-        {/* Category */}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-neutral-dark">
             Category
@@ -249,7 +245,6 @@ export default function ListItemPage() {
           </div>
         </div>
 
-        {/* Condition */}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-neutral-dark">
             Condition
@@ -272,7 +267,6 @@ export default function ListItemPage() {
           </div>
         </div>
 
-        {/* Price */}
         <div className="grid grid-cols-2 gap-3">
           <div className="w-full">
             <label
@@ -323,7 +317,6 @@ export default function ListItemPage() {
           </div>
         </div>
 
-        {/* LeafPoints note */}
         {pricePerDay && (
           <div className="flex items-center gap-2 rounded-xl bg-primary/5 px-4 py-3 text-sm text-primary">
             <Leaf size={16} className="fill-primary-light shrink-0" />
@@ -335,7 +328,6 @@ export default function ListItemPage() {
           </div>
         )}
 
-        {/* Submit */}
         <Button
           variant="accent"
           size="lg"

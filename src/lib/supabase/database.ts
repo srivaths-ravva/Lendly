@@ -6,8 +6,40 @@ import { createClient } from "./client";
  */
 const SUPABASE_DB_READY = true;
 
-/** Timeout for any single DB operation (ms) */
-const QUERY_TIMEOUT = 10000;
+/** Timeout for any single DB operation (ms) — increased so get_nearby_items RPC can complete when Supabase is slow */
+const QUERY_TIMEOUT = 20000;
+
+/** Max retries for transient failures (auth errors, timeouts, network) */
+const MAX_RETRIES = 2;
+
+/** Check if an error looks like an auth/JWT issue */
+function isAuthError(err: unknown): boolean {
+  if (!err) return false;
+  const msg =
+    (err as { message?: string }).message?.toLowerCase() ??
+    (err as { code?: string }).code?.toLowerCase() ??
+    String(err).toLowerCase();
+  return (
+    msg.includes("jwt") ||
+    msg.includes("token") ||
+    msg.includes("401") ||
+    msg.includes("auth") ||
+    msg.includes("permission denied") ||
+    msg.includes("not authorized") ||
+    msg.includes("pgrst301")
+  );
+}
+
+/** Attempt to refresh the Supabase session to recover from stale JWT */
+async function tryRefreshSession(): Promise<boolean> {
+  try {
+    const supabase = createClient();
+    const { data } = await supabase.auth.refreshSession();
+    return !!data.session;
+  } catch {
+    return false;
+  }
+}
 
 /** Wraps a promise with a timeout so it never hangs forever */
 function withTimeout<T>(fn: () => Promise<T>, ms = QUERY_TIMEOUT): Promise<T> {
@@ -28,6 +60,51 @@ function withTimeout<T>(fn: () => Promise<T>, ms = QUERY_TIMEOUT): Promise<T> {
   });
 }
 
+/**
+ * Wraps a DB operation with timeout + retry logic.
+ * On auth errors, attempts to refresh the session before retrying.
+ * On timeouts/network errors, retries with a brief delay.
+ */
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  ms = QUERY_TIMEOUT
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    try {
+      return await withTimeout(fn, ms);
+    } catch (err) {
+      lastError = err;
+      // Log every DB error so we can diagnose the loading issue
+      console.error(
+        `[Lendly DB] attempt ${attempt + 1}/${MAX_RETRIES} failed:`,
+        err
+      );
+
+      // Don't retry on the last attempt
+      if (attempt >= MAX_RETRIES - 1) break;
+
+      // On auth errors, try to refresh the session first
+      if (isAuthError(err)) {
+        await tryRefreshSession();
+        // Retry immediately after refresh
+        continue;
+      }
+
+      // On timeout or network errors, wait briefly then retry
+      const errMsg = (err as { message?: string }).message ?? "";
+      if (errMsg.includes("timed out") || errMsg.includes("fetch")) {
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+        continue;
+      }
+
+      // For other errors (e.g. RLS violations, constraint errors), don't retry
+      break;
+    }
+  }
+  throw lastError;
+}
+
 function getSupabase() {
   if (!SUPABASE_DB_READY) {
     throw new Error("Supabase DB not ready — using mock data");
@@ -46,7 +123,7 @@ export function getNearbyItems(params: {
   limit?: number;
   offset?: number;
 }) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase.rpc("get_nearby_items", {
       user_lat: params.lat,
@@ -64,7 +141,7 @@ export function getNearbyItems(params: {
 }
 
 export function getItemById(id: string) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("items")
@@ -97,7 +174,7 @@ export function createItem(item: {
   lng: number;
   city: string;
 }) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("items")
@@ -134,7 +211,7 @@ export function updateItem(
     is_available: boolean;
   }>
 ) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("items")
@@ -149,7 +226,7 @@ export function updateItem(
 }
 
 export function deleteItem(id: string) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { error } = await supabase.from("items").delete().eq("id", id);
     if (error) throw error;
@@ -157,7 +234,7 @@ export function deleteItem(id: string) {
 }
 
 export function getItemsByLender(lenderId: string) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("items")
@@ -174,7 +251,7 @@ export function getItemsByLender(lenderId: string) {
 // ===== PROFILES =====
 
 export function getProfile(id: string) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("profiles")
@@ -196,7 +273,7 @@ export function updateProfile(
     city: string;
   }> & { lat?: number; lng?: number }
 ) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { lat, lng, ...rest } = updates;
     const updateData: Record<string, unknown> = { ...rest };
@@ -228,7 +305,7 @@ export function createRental(rental: {
   total_price: number;
   deposit_amount: number;
 }) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("rentals")
@@ -242,7 +319,7 @@ export function createRental(rental: {
 }
 
 export function updateRentalStatus(id: string, status: string) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("rentals")
@@ -257,7 +334,7 @@ export function updateRentalStatus(id: string, status: string) {
 }
 
 export function getRentalsByUser(userId: string) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("rentals")
@@ -280,7 +357,7 @@ export function getRentalsByUser(userId: string) {
 // ===== CONVERSATIONS =====
 
 export function getConversations(userId: string) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("conversations")
@@ -305,7 +382,7 @@ export function getOrCreateConversation(
   participant1: string,
   participant2: string
 ) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     // Check for existing conversation
     const { data: existing } = await supabase
@@ -336,7 +413,7 @@ export function getOrCreateConversation(
 }
 
 export function getMessages(conversationId: string) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("messages")
@@ -359,7 +436,7 @@ export function sendMessage(message: {
   sender_id: string;
   text: string;
 }) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("messages")
@@ -389,7 +466,7 @@ export function createReview(review: {
   comment: string;
   type: "renter" | "lender";
 }) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("reviews")
@@ -403,7 +480,7 @@ export function createReview(review: {
 }
 
 export function getReviewsForUser(userId: string) {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const { data, error } = await supabase
       .from("reviews")
@@ -427,7 +504,7 @@ export function uploadItemImage(
   userId: string,
   file: File
 ): Promise<string> {
-  return withTimeout(async () => {
+  return withRetry(async () => {
     const supabase = getSupabase();
     const fileExt = file.name.split(".").pop();
     const fileName = `${userId}/${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;

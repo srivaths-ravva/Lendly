@@ -93,7 +93,6 @@ export default function LoginPage() {
           <div className="flex-1 h-px bg-neutral-dark/10" />
         </div>
 
-        {/* Google sign in */}
         <Button
           variant="secondary"
           size="lg"

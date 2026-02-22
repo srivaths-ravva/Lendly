@@ -25,6 +25,7 @@ import {
   LogOut,
   Loader2,
   Trash2,
+  RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -39,6 +40,7 @@ export default function ProfilePage() {
   const [rentals, setRentals] = useState<Record<string, unknown>[]>([]);
   const [reviews, setReviews] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [rentalIdUpdating, setRentalIdUpdating] = useState<string | null>(null);
   const [removingListingId, setRemovingListingId] = useState<string | null>(null);
@@ -54,39 +56,40 @@ export default function ProfilePage() {
     leaf_points: 0,
   };
 
-  useEffect(() => {
-    if (authLoading) return;
-
-    async function fetchData() {
-      setLoading(true);
-      const userId = user?.id;
-      try {
-        if (!userId) {
-          setListings([]);
-          setRentals([]);
-          setReviews([]);
-          setLoading(false);
-          return;
-        }
-        const [itemsData, rentalsData, reviewsData] = await Promise.all([
-          getItemsByLender(userId),
-          getRentalsByUser(userId),
-          getReviewsForUser(userId),
-        ]);
-        setListings(itemsData ?? []);
-        setRentals(rentalsData ?? []);
-        setReviews(reviewsData ?? []);
-      } catch {
-        // DB not ready — show empty state for new user
+  const fetchProfileData = async () => {
+    setLoading(true);
+    setFetchError(false);
+    const userId = user?.id;
+    try {
+      if (!userId) {
         setListings([]);
         setRentals([]);
         setReviews([]);
-      } finally {
         setLoading(false);
+        return;
       }
+      const [itemsData, rentalsData, reviewsData] = await Promise.all([
+        getItemsByLender(userId),
+        getRentalsByUser(userId),
+        getReviewsForUser(userId),
+      ]);
+      setListings(itemsData ?? []);
+      setRentals(rentalsData ?? []);
+      setReviews(reviewsData ?? []);
+    } catch {
+      setFetchError(true);
+      setListings([]);
+      setRentals([]);
+      setReviews([]);
+    } finally {
+      setLoading(false);
     }
+  };
 
-    fetchData();
+  useEffect(() => {
+    if (authLoading) return;
+    fetchProfileData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, authLoading]);
 
   const userId = user?.id ?? "";
@@ -292,6 +295,19 @@ export default function ProfilePage() {
       {loading ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 size={24} className="animate-spin text-primary" />
+        </div>
+      ) : fetchError ? (
+        <div className="py-12 text-center">
+          <p className="text-lg text-neutral-dark/40">
+            Something went wrong loading your data.
+          </p>
+          <button
+            onClick={fetchProfileData}
+            className="mt-3 inline-flex items-center gap-2 rounded-xl bg-primary/10 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/20 transition-colors"
+          >
+            <RefreshCw size={16} />
+            Tap to retry
+          </button>
         </div>
       ) : (
         <>

@@ -6,7 +6,7 @@ import { CategoryPills } from "@/components/category-pills";
 import { useGeolocation } from "@/lib/hooks/use-geolocation";
 import { getNearbyItems } from "@/lib/supabase/database";
 import { Category, Item } from "@/lib/types";
-import { Search, SlidersHorizontal, X, Loader2 } from "lucide-react";
+import { Search, SlidersHorizontal, X, Loader2, RefreshCw } from "lucide-react";
 
 export default function SearchPage() {
   const [query, setQuery] = useState("");
@@ -15,6 +15,7 @@ export default function SearchPage() {
   const [showFilters, setShowFilters] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState(false);
   const { location } = useGeolocation();
 
   useEffect(() => {
@@ -27,6 +28,7 @@ export default function SearchPage() {
 
   async function fetchItems() {
     setLoading(true);
+    setFetchError(false);
     try {
       const data = await getNearbyItems({
         lat: location.lat,
@@ -71,6 +73,7 @@ export default function SearchPage() {
 
       setItems(mapped);
     } catch {
+      setFetchError(true);
       setItems([]);
     } finally {
       setLoading(false);
@@ -165,6 +168,19 @@ export default function SearchPage() {
       {loading ? (
         <div className="flex items-center justify-center py-16">
           <Loader2 size={24} className="animate-spin text-primary" />
+        </div>
+      ) : fetchError ? (
+        <div className="py-16 text-center">
+          <p className="text-lg text-neutral-dark/40">
+            Something went wrong loading results.
+          </p>
+          <button
+            onClick={fetchItems}
+            className="mt-3 inline-flex items-center gap-2 rounded-xl bg-primary/10 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/20 transition-colors"
+          >
+            <RefreshCw size={16} />
+            Tap to retry
+          </button>
         </div>
       ) : items.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
