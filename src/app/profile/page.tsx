@@ -6,6 +6,8 @@ import {
   getItemsByLender,
   getRentalsByUser,
   getReviewsForUser,
+  updateRentalStatus,
+  deleteItem,
 } from "@/lib/supabase/database";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +24,7 @@ import {
   Leaf,
   LogOut,
   Loader2,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -36,6 +39,9 @@ export default function ProfilePage() {
   const [rentals, setRentals] = useState<Record<string, unknown>[]>([]);
   const [reviews, setReviews] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [rentalIdUpdating, setRentalIdUpdating] = useState<string | null>(null);
+  const [removingListingId, setRemovingListingId] = useState<string | null>(null);
 
   const displayProfile = profile ?? {
     name: user?.user_metadata?.name ?? user?.email?.split("@")[0] ?? "User",
@@ -82,6 +88,83 @@ export default function ProfilePage() {
 
     fetchData();
   }, [user, authLoading]);
+
+  const userId = user?.id ?? "";
+  const refetchRentals = async () => {
+    if (!userId) return;
+    try {
+      const rentalsData = await getRentalsByUser(userId);
+      setRentals(rentalsData ?? []);
+    } catch {
+      // keep existing state on error
+    }
+  };
+
+  const refetchListings = async () => {
+    if (!userId) return;
+    try {
+      const itemsData = await getItemsByLender(userId);
+      setListings(itemsData ?? []);
+    } catch {
+      // keep existing state on error
+    }
+  };
+
+  const handleRemoveListing = async (itemId: string) => {
+    setRemovingListingId(itemId);
+    try {
+      await deleteItem(itemId);
+      await refetchListings();
+    } catch {
+      setActionMessage("Could not remove listing. Try again.");
+      setTimeout(() => setActionMessage(null), 3000);
+    } finally {
+      setRemovingListingId(null);
+    }
+  };
+
+  // Derive rental groups (handle snake_case from DB)
+  const incomingRequests = rentals.filter((r: Record<string, unknown>) => {
+    const lid = (r.lender_id as string) ?? (r.lenderId as string);
+    const status = (r.status as string) ?? "";
+    return lid === userId && status === "requested";
+  });
+  const myRentalsAsRenter = rentals.filter((r: Record<string, unknown>) => {
+    const rid = (r.renter_id as string) ?? (r.renterId as string);
+    return rid === userId;
+  });
+  const otherAsLender = rentals.filter((r: Record<string, unknown>) => {
+    const lid = (r.lender_id as string) ?? (r.lenderId as string);
+    const status = (r.status as string) ?? "";
+    return lid === userId && status !== "requested";
+  });
+
+  // Pending request count per item (lender + requested) for My Listings badges
+  const pendingCountByItemId: Record<string, number> = {};
+  rentals.forEach((r: Record<string, unknown>) => {
+    const lid = (r.lender_id as string) ?? (r.lenderId as string);
+    const status = (r.status as string) ?? "";
+    const itemId = (r.item_id as string) ?? (r.itemId as string);
+    if (lid === userId && status === "requested" && itemId) {
+      pendingCountByItemId[itemId] = (pendingCountByItemId[itemId] ?? 0) + 1;
+    }
+  });
+
+  const handleUpdateRentalStatus = async (rentalId: string, status: string) => {
+    setRentalIdUpdating(rentalId);
+    setActionMessage(null);
+    try {
+      await updateRentalStatus(rentalId, status);
+      await refetchRentals();
+      setActionMessage(status === "approved" ? "Request approved." : "Request declined.");
+      setTimeout(() => setActionMessage(null), 3000);
+    } catch {
+      setActionMessage("Something went wrong. Please try again.");
+      setTimeout(() => setActionMessage(null), 3000);
+    } finally {
+      setRentalIdUpdating(null);
+    }
+  };
 
   const leafPoints = (displayProfile as Record<string, unknown>).leaf_points as number ?? 0;
   const tier =
@@ -217,9 +300,10 @@ export default function ProfilePage() {
               {listings.length > 0 ? (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {listings.map((item: Record<string, unknown>) => {
-                    // Map Supabase or mock format to ItemCard
+                    const itemId = (item.id as string) ?? "";
+                    const pendingCount = pendingCountByItemId[itemId] ?? 0;
                     const mapped = {
-                      id: (item.id as string) ?? "",
+                      id: itemId,
                       lenderId: (item.lender_id as string) ?? (item.lenderId as string) ?? "",
                       title: (item.title as string) ?? "",
                       description: (item.description as string) ?? "",
@@ -233,7 +317,50 @@ export default function ProfilePage() {
                       createdAt: (item.created_at as string) ?? (item.createdAt as string) ?? "",
                     };
                     return (
-                      <ItemCard key={mapped.id} item={mapped as any} />
+                      <div key={mapped.id} className="relative space-y-2">
+                        <div className="relative">
+                          <ItemCard item={mapped as any} />
+                          {pendingCount > 0 && (
+                            <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
+                              <Badge variant="warning" className="bg-amber-500/95 text-white border-0">
+                                {pendingCount === 1 ? "1 request" : `${pendingCount} pending`}
+                              </Badge>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                className="h-7 text-xs"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setActiveTab("rentals");
+                                }}
+                              >
+                                View requests
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="w-full text-neutral-dark/60 hover:text-error hover:bg-error/5 text-xs"
+                          disabled={removingListingId === mapped.id}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleRemoveListing(mapped.id);
+                          }}
+                        >
+                          {removingListingId === mapped.id ? (
+                            <Loader2 size={14} className="animate-spin mx-auto" />
+                          ) : (
+                            <>
+                              <Trash2 size={14} />
+                              Remove listing
+                            </>
+                          )}
+                        </Button>
+                      </div>
                     );
                   })}
                 </div>
@@ -251,60 +378,198 @@ export default function ProfilePage() {
           )}
 
           {activeTab === "rentals" && (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              {actionMessage && (
+                <p className="text-sm font-medium text-primary bg-primary/10 rounded-lg px-3 py-2">
+                  {actionMessage}
+                </p>
+              )}
               {rentals.length > 0 ? (
-                rentals.map((rental: Record<string, unknown>) => {
-                  const item = (rental.item as Record<string, unknown>) ?? {};
-                  const status = (rental.status as string) ?? "";
-                  const totalPrice = (rental.total_price as number) ?? (rental.totalPrice as number) ?? 0;
-                  const lpe = (rental.leaf_points_earned as number) ?? (rental.leafPointsEarned as number) ?? 0;
-
-                  return (
-                    <div
-                      key={rental.id as string}
-                      className="rounded-xl border border-neutral-dark/10 bg-white p-4"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="font-semibold text-neutral-dark">
-                            {(item.title as string) ?? "Item"}
-                          </p>
-                          <p className="text-sm text-neutral-dark/50">
-                            {new Date(
-                              (rental.start_date as string) ?? (rental.startDate as string) ?? ""
-                            ).toLocaleDateString()}{" "}
-                            —{" "}
-                            {new Date(
-                              (rental.end_date as string) ?? (rental.endDate as string) ?? ""
-                            ).toLocaleDateString()}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <Badge
-                            variant={
-                              status === "active"
-                                ? "success"
-                                : status === "completed"
-                                ? "default"
-                                : "warning"
-                            }
-                          >
-                            {status}
-                          </Badge>
-                          <p className="text-sm font-medium text-neutral-dark mt-1">
-                            {formatPrice(totalPrice)}
-                          </p>
-                        </div>
+                <>
+                  {incomingRequests.length > 0 && (
+                    <div>
+                      <h3 className="text-sm font-semibold text-neutral-dark/70 mb-2">
+                        Requests for your items
+                      </h3>
+                      <div className="space-y-3">
+                        {incomingRequests.map((rental: Record<string, unknown>) => {
+                          const item = (rental.item as Record<string, unknown>) ?? {};
+                          const renter = (rental.renter as Record<string, unknown>) ?? {};
+                          const status = (rental.status as string) ?? "";
+                          const totalPrice = (rental.total_price as number) ?? (rental.totalPrice as number) ?? 0;
+                          const rentalId = rental.id as string;
+                          const isUpdating = rentalIdUpdating === rentalId;
+                          return (
+                            <div
+                              key={rentalId}
+                              className="rounded-xl border border-primary/20 bg-primary/5 p-4"
+                            >
+                              <div className="flex items-center gap-3 mb-2">
+                                <Avatar
+                                  src={(renter.avatar_url as string) ?? (renter.avatarUrl as string) ?? "https://api.dicebear.com/9.x/avataaars/svg?seed=default"}
+                                  alt={(renter.name as string) ?? "Renter"}
+                                  size="sm"
+                                />
+                                <p className="text-sm text-neutral-dark/70">
+                                  <span className="font-medium text-neutral-dark">{(renter.name as string) ?? "Someone"}</span>
+                                  {" "}wants to rent
+                                </p>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <div>
+                                  <p className="font-semibold text-neutral-dark">
+                                    {(item.title as string) ?? "Item"}
+                                  </p>
+                                  <p className="text-sm text-neutral-dark/50">
+                                    {new Date((rental.start_date as string) ?? (rental.startDate as string) ?? "").toLocaleDateString()}
+                                    {" — "}
+                                    {new Date((rental.end_date as string) ?? (rental.endDate as string) ?? "").toLocaleDateString()}
+                                  </p>
+                                </div>
+                                <div className="text-right">
+                                  <Badge variant="warning">{status}</Badge>
+                                  <p className="text-sm font-medium text-neutral-dark mt-1">{formatPrice(totalPrice)}</p>
+                                  <div className="flex gap-2 mt-2 justify-end">
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      disabled={isUpdating}
+                                      onClick={() => handleUpdateRentalStatus(rentalId, "approved")}
+                                    >
+                                      {isUpdating ? <Loader2 size={14} className="animate-spin" /> : "Approve"}
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={isUpdating}
+                                      onClick={() => handleUpdateRentalStatus(rentalId, "cancelled")}
+                                    >
+                                      Decline
+                                    </Button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                      {lpe > 0 && (
-                        <div className="mt-2 flex items-center gap-1 text-xs text-primary">
-                          <Leaf size={12} className="fill-primary-light" />
-                          Earned {lpe} LeafPoints
-                        </div>
-                      )}
                     </div>
-                  );
-                })
+                  )}
+                  {myRentalsAsRenter.length > 0 && (
+                    <div>
+                      <h3 className="text-sm font-semibold text-neutral-dark/70 mb-2">
+                        Your rentals
+                      </h3>
+                      <div className="space-y-3">
+                        {myRentalsAsRenter.map((rental: Record<string, unknown>) => {
+                          const item = (rental.item as Record<string, unknown>) ?? {};
+                          const lender = (rental.lender as Record<string, unknown>) ?? {};
+                          const status = (rental.status as string) ?? "";
+                          const totalPrice = (rental.total_price as number) ?? (rental.totalPrice as number) ?? 0;
+                          const lpe = (rental.leaf_points_earned as number) ?? (rental.leafPointsEarned as number) ?? 0;
+                          return (
+                            <div
+                              key={rental.id as string}
+                              className="rounded-xl border border-neutral-dark/10 bg-white p-4"
+                            >
+                              <div className="flex items-center gap-3 mb-2">
+                                <Avatar
+                                  src={(lender.avatar_url as string) ?? (lender.avatarUrl as string) ?? "https://api.dicebear.com/9.x/avataaars/svg?seed=default"}
+                                  alt={(lender.name as string) ?? "Lender"}
+                                  size="sm"
+                                />
+                                <p className="text-sm text-neutral-dark/70">
+                                  From <span className="font-medium text-neutral-dark">{(lender.name as string) ?? "Lender"}</span>
+                                </p>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <div>
+                                  <p className="font-semibold text-neutral-dark">{(item.title as string) ?? "Item"}</p>
+                                  <p className="text-sm text-neutral-dark/50">
+                                    {new Date((rental.start_date as string) ?? (rental.startDate as string) ?? "").toLocaleDateString()}
+                                    {" — "}
+                                    {new Date((rental.end_date as string) ?? (rental.endDate as string) ?? "").toLocaleDateString()}
+                                  </p>
+                                </div>
+                                <div className="text-right">
+                                  <Badge
+                                    variant={status === "active" ? "success" : status === "completed" ? "default" : "warning"}
+                                  >
+                                    {status}
+                                  </Badge>
+                                  <p className="text-sm font-medium text-neutral-dark mt-1">{formatPrice(totalPrice)}</p>
+                                </div>
+                              </div>
+                              {lpe > 0 && (
+                                <div className="mt-2 flex items-center gap-1 text-xs text-primary">
+                                  <Leaf size={12} className="fill-primary-light" />
+                                  Earned {lpe} LeafPoints
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  {otherAsLender.length > 0 && (
+                    <div>
+                      <h3 className="text-sm font-semibold text-neutral-dark/70 mb-2">
+                        Lent out
+                      </h3>
+                      <div className="space-y-3">
+                        {otherAsLender.map((rental: Record<string, unknown>) => {
+                          const item = (rental.item as Record<string, unknown>) ?? {};
+                          const renter = (rental.renter as Record<string, unknown>) ?? {};
+                          const status = (rental.status as string) ?? "";
+                          const totalPrice = (rental.total_price as number) ?? (rental.totalPrice as number) ?? 0;
+                          const lpe = (rental.leaf_points_earned as number) ?? (rental.leafPointsEarned as number) ?? 0;
+                          return (
+                            <div
+                              key={rental.id as string}
+                              className="rounded-xl border border-neutral-dark/10 bg-white p-4"
+                            >
+                              <div className="flex items-center gap-3 mb-2">
+                                <Avatar
+                                  src={(renter.avatar_url as string) ?? (renter.avatarUrl as string) ?? "https://api.dicebear.com/9.x/avataaars/svg?seed=default"}
+                                  alt={(renter.name as string) ?? "Renter"}
+                                  size="sm"
+                                />
+                                <p className="text-sm text-neutral-dark/70">
+                                  Rented by <span className="font-medium text-neutral-dark">{(renter.name as string) ?? "Renter"}</span>
+                                </p>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <div>
+                                  <p className="font-semibold text-neutral-dark">{(item.title as string) ?? "Item"}</p>
+                                  <p className="text-sm text-neutral-dark/50">
+                                    {new Date((rental.start_date as string) ?? (rental.startDate as string) ?? "").toLocaleDateString()}
+                                    {" — "}
+                                    {new Date((rental.end_date as string) ?? (rental.endDate as string) ?? "").toLocaleDateString()}
+                                  </p>
+                                </div>
+                                <div className="text-right">
+                                  <Badge
+                                    variant={status === "active" ? "success" : status === "completed" ? "default" : "warning"}
+                                  >
+                                    {status}
+                                  </Badge>
+                                  <p className="text-sm font-medium text-neutral-dark mt-1">{formatPrice(totalPrice)}</p>
+                                </div>
+                              </div>
+                              {lpe > 0 && (
+                                <div className="mt-2 flex items-center gap-1 text-xs text-primary">
+                                  <Leaf size={12} className="fill-primary-light" />
+                                  Earned {lpe} LeafPoints
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
               ) : (
                 <div className="py-12 text-center">
                   <p className="text-neutral-dark/40">No rentals yet.</p>

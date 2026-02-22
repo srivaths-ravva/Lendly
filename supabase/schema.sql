@@ -332,14 +332,14 @@ create or replace trigger on_review_created
   after insert on public.reviews
   for each row execute procedure update_user_scores();
 
--- Function to award LeafPoints on rental completion
+-- Function to award LeafPoints when lender approves a rental
 create or replace function award_leaf_points()
 returns trigger as $$
 declare
   points_to_award int;
 begin
-  -- Only trigger when status changes to 'completed'
-  if new.status = 'completed' and old.status != 'completed' then
+  -- Only trigger when status changes to 'approved'
+  if new.status = 'approved' and old.status != 'approved' then
     -- Points = total_price / 100 (1 point per dollar)
     points_to_award := greatest(new.total_price / 100, 1);
 
@@ -354,6 +354,11 @@ begin
     update public.profiles
     set leaf_points = leaf_points + points_to_award
     where id = new.lender_id;
+
+    -- Hide item from browse and lender's My Listings (only visible in My Rentals)
+    update public.items
+    set is_available = false
+    where id = new.item_id;
   end if;
 
   return new;

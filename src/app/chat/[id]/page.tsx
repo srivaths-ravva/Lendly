@@ -120,6 +120,13 @@ export default function ConversationPage({
           };
           setMessages((prev) => {
             if (prev.some((m) => m.id === msg.id)) return prev;
+            // Replace optimistic message (msg-local-*) with real one when we receive our own insert
+            if (msg.senderId === user.id && prev.length > 0) {
+              const last = prev[prev.length - 1];
+              if (last.id.startsWith("msg-local-") && last.senderId === user.id && last.text === msg.text) {
+                return [...prev.slice(0, -1), msg];
+              }
+            }
             return [...prev, msg];
           });
         }

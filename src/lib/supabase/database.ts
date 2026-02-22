@@ -163,6 +163,7 @@ export function getItemsByLender(lenderId: string) {
       .from("items")
       .select("*")
       .eq("lender_id", lenderId)
+      .eq("is_available", true)
       .order("created_at", { ascending: false });
 
     if (error) throw error;
