@@ -201,7 +201,7 @@ export default function ProfilePage() {
             <h1 className="text-xl font-bold text-neutral-dark font-heading">
               {(dp.name as string) ?? "User"}
             </h1>
-            <p className="text-sm text-neutral-dark/60 mt-0.5 max-w-[200px]">
+            <p className="text-sm text-neutral-dark/60 mt-0.5 max-w-50px">
               {(dp.bio as string) ?? ""}
             </p>
           </div>

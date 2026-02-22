@@ -198,7 +198,7 @@ export default function ItemDetailPage({
       </div>
 
       <div className="px-4">
-        <div className="relative mx-auto max-w-md aspect-[4/3] overflow-hidden rounded-2xl bg-secondary/30">
+        <div className="relative mx-auto max-w-md aspect-4/3 overflow-hidden rounded-2xl bg-secondary/30">
           <Image
             src={item.images[currentImageIndex]}
             alt={`${item.title} — photo ${currentImageIndex + 1}`}
